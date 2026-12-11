@@ -58,7 +58,59 @@ class Settings {
 			'gtm_user_data'  => 0,
 			'services_title' => '¿Qué te interesa?',
 			'services'       => array(),
+			'fields'         => array(),
 		);
+	}
+
+	const FIELD_TYPES = array(
+		'text'     => 'Texto corto',
+		'textarea' => 'Párrafo',
+		'tel'      => 'Teléfono',
+		'select'   => 'Lista de opciones',
+		'checkbox' => 'Casilla (sí/no)',
+	);
+
+	/** Campos fijos: no se pueden borrar; nombre y correo siempre visibles y obligatorios. */
+	const BUILTIN_FIELDS = array( 'name', 'email', 'phone', 'notes' );
+
+	/** Ids que no puede tomar un campo propio (chocan con datos de la reserva). */
+	const RESERVED_IDS = array( 'name', 'email', 'phone', 'notes', 'service', 'start', 'tz', 'source', 'website', 'fields', 'answers', 'site' );
+
+	private static function default_fields( array $s ) {
+		return array(
+			array( 'id' => 'name', 'type' => 'text', 'label' => 'Nombre', 'placeholder' => '', 'options' => array(), 'required' => 1, 'active' => 1 ),
+			array( 'id' => 'email', 'type' => 'email', 'label' => 'Correo', 'placeholder' => '', 'options' => array(), 'required' => 1, 'active' => 1 ),
+			array( 'id' => 'phone', 'type' => 'tel', 'label' => 'Teléfono / WhatsApp', 'placeholder' => '', 'options' => array(), 'required' => (int) $s['phone_required'], 'active' => 1 ),
+			array( 'id' => 'notes', 'type' => 'textarea', 'label' => '¿Algo que debamos saber?', 'placeholder' => '', 'options' => array(), 'required' => 0, 'active' => 1 ),
+		);
+	}
+
+	/**
+	 * Campos del formulario en orden. Garantiza nombre y correo (visibles y obligatorios).
+	 *
+	 * @param bool $only_active Solo los visibles.
+	 */
+	public static function fields( $only_active = true ) {
+		$s    = self::get();
+		$list = $s['fields'] ?: self::default_fields( $s );
+		$ids  = array_column( $list, 'id' );
+		foreach ( array_reverse( array_slice( self::default_fields( $s ), 0, 2 ) ) as $must ) {
+			if ( ! in_array( $must['id'], $ids, true ) ) {
+				array_unshift( $list, $must );
+			}
+		}
+		$out = array();
+		foreach ( $list as $f ) {
+			if ( in_array( $f['id'], array( 'name', 'email' ), true ) ) {
+				$f['required'] = 1;
+				$f['active']   = 1;
+			}
+			$f['builtin'] = in_array( $f['id'], self::BUILTIN_FIELDS, true );
+			if ( ! $only_active || ! empty( $f['active'] ) ) {
+				$out[] = $f;
+			}
+		}
+		return $out;
 	}
 
 	/** Servicio por defecto (instalaciones anteriores a la v0.3.0 o sin servicios creados). */
@@ -110,6 +162,9 @@ class Settings {
 		$s['hours'] = $hours;
 		if ( ! is_array( $s['services'] ) ) {
 			$s['services'] = array();
+		}
+		if ( ! is_array( $s['fields'] ) ) {
+			$s['fields'] = array();
 		}
 		return $s;
 	}
@@ -202,6 +257,74 @@ class Settings {
 				'active'   => empty( $row['active'] ) ? 0 : 1,
 			);
 		}
+		// Campos del formulario.
+		$out['fields'] = array();
+		$fseen         = array();
+		$defaults_f    = array_column( self::default_fields( $old ), null, 'id' );
+		foreach ( array_slice( (array) ( $in['fields'] ?? array() ), 0, 30 ) as $row ) {
+			$id      = sanitize_key( $row['id'] ?? '' );
+			$builtin = in_array( $id, self::BUILTIN_FIELDS, true );
+			$label   = sanitize_text_field( $row['label'] ?? '' );
+			if ( '' === $label ) {
+				if ( ! $builtin ) {
+					continue;
+				}
+				$label = $defaults_f[ $id ]['label'];
+			}
+			if ( ! $builtin ) {
+				$id = $id ?: 'f-' . ( sanitize_title( $label ) ?: 'campo' );
+				if ( in_array( $id, self::RESERVED_IDS, true ) ) {
+					$id = 'f-' . $id;
+				}
+				$id = substr( $id, 0, 40 );
+			}
+			$base = $id;
+			for ( $i = 2; isset( $fseen[ $id ] ); $i++ ) {
+				$id = $base . '-' . $i;
+			}
+			if ( $builtin && isset( $fseen[ $base ] ) ) {
+				continue;
+			}
+			$fseen[ $id ] = true;
+
+			$type = $builtin ? $defaults_f[ $base ]['type'] : (string) ( $row['type'] ?? 'text' );
+			if ( ! $builtin && ! isset( self::FIELD_TYPES[ $type ] ) ) {
+				$type = 'text';
+			}
+			$options = array();
+			if ( 'select' === $type ) {
+				foreach ( preg_split( '/\R/', (string) ( $row['options'] ?? '' ) ) as $o ) {
+					$o = sanitize_text_field( $o );
+					if ( '' !== $o && ! in_array( $o, $options, true ) && count( $options ) < 40 ) {
+						$options[] = $o;
+					}
+				}
+				if ( ! $options ) {
+					add_settings_error( self::OPTION, 'opts_' . $id, 'El campo “' . $label . '” es una lista sin opciones: escribe una opción por línea.' );
+				}
+			}
+			$always = in_array( $id, array( 'name', 'email' ), true );
+			$out['fields'][] = array(
+				'id'          => $id,
+				'type'        => $type,
+				'label'       => $label,
+				'placeholder' => sanitize_text_field( $row['placeholder'] ?? '' ),
+				'options'     => $options,
+				'required'    => $always || ! empty( $row['required'] ) ? 1 : 0,
+				'active'      => $always || ! empty( $row['active'] ) ? 1 : 0,
+			);
+		}
+		if ( ! $out['fields'] ) {
+			$out['fields'] = $old['fields'];
+		}
+		// Compatibilidad: phone_required refleja el campo teléfono.
+		$out['phone_required'] = 0;
+		foreach ( $out['fields'] as $f ) {
+			if ( 'phone' === $f['id'] ) {
+				$out['phone_required'] = $f['active'] && $f['required'] ? 1 : 0;
+			}
+		}
+
 		// Duración por defecto = la del primer servicio (la usa el modo sin servicios).
 		$out['duration'] = $out['services'] ? $out['services'][0]['duration'] : $out['duration'];
 
@@ -296,6 +419,61 @@ class Settings {
 		<?php
 	}
 
+	/** Fila del editor de campos. */
+	private static function field_row( $i, array $f ) {
+		$n       = self::OPTION . '[fields][' . $i . ']';
+		$id      = $f['id'] ?? '';
+		$builtin = in_array( $id, self::BUILTIN_FIELDS, true );
+		$always  = in_array( $id, array( 'name', 'email' ), true );
+		$type    = $f['type'] ?? 'text';
+		$tlabel  = self::FIELD_TYPES[ $type ] ?? ( 'email' === $type ? 'Correo' : 'Texto corto' );
+		?>
+		<div class="lc-svc lc-fieldrow <?php echo $builtin ? 'is-builtin' : ''; ?>" data-lc-field data-type="<?php echo esc_attr( $type ); ?>">
+			<div class="lc-svc-head">
+				<strong class="lc-svc-title"><?php echo esc_html( ( $f['label'] ?? '' ) ?: 'Nuevo campo' ); ?></strong>
+				<span class="lc-badge lc-type-badge"><?php echo esc_html( $tlabel ); ?></span>
+				<?php if ( $always ) : ?>
+					<span class="lc-badge lc-badge-soft">Siempre visible y obligatorio</span>
+				<?php else : ?>
+					<label class="lc-switch" title="Se muestra en el formulario"><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[active]" value="1" <?php checked( ! empty( $f['active'] ) ); ?>><span></span> <em>Visible</em></label>
+					<label class="lc-switch"><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[required]" value="1" <?php checked( ! empty( $f['required'] ) ); ?>><span></span> <em>Obligatorio</em></label>
+				<?php endif; ?>
+				<button type="button" class="button-link lc-svc-up" title="Subir">↑</button>
+				<button type="button" class="button-link lc-svc-down" title="Bajar">↓</button>
+				<?php if ( ! $builtin ) : ?>
+					<button type="button" class="button-link lc-svc-del" title="Eliminar">Eliminar</button>
+				<?php endif; ?>
+			</div>
+			<input type="hidden" name="<?php echo esc_attr( $n ); ?>[id]" value="<?php echo esc_attr( $id ); ?>">
+			<?php if ( $always ) : ?>
+				<input type="hidden" name="<?php echo esc_attr( $n ); ?>[active]" value="1"><input type="hidden" name="<?php echo esc_attr( $n ); ?>[required]" value="1">
+			<?php endif; ?>
+			<div class="lc-svc-grid">
+				<label class="lc-fld lc-fld-wide">Pregunta o etiqueta
+					<input type="text" class="lc-svc-name" name="<?php echo esc_attr( $n ); ?>[label]" value="<?php echo esc_attr( $f['label'] ?? '' ); ?>" placeholder="Ej.: ¿Cuál es tu presupuesto?" maxlength="120">
+				</label>
+				<label class="lc-fld">Tipo
+					<?php if ( $builtin ) : ?>
+						<input type="text" value="<?php echo esc_attr( $tlabel ); ?>" disabled>
+					<?php else : ?>
+						<select class="lc-type" name="<?php echo esc_attr( $n ); ?>[type]">
+							<?php foreach ( self::FIELD_TYPES as $k => $lbl ) : ?>
+								<option value="<?php echo esc_attr( $k ); ?>" <?php selected( $type, $k ); ?>><?php echo esc_html( $lbl ); ?></option>
+							<?php endforeach; ?>
+						</select>
+					<?php endif; ?>
+				</label>
+				<label class="lc-fld lc-f-ph"><span>Texto de ayuda <span class="lc-hint">(opcional)</span></span>
+					<input type="text" name="<?php echo esc_attr( $n ); ?>[placeholder]" value="<?php echo esc_attr( $f['placeholder'] ?? '' ); ?>" maxlength="120">
+				</label>
+				<label class="lc-fld lc-fld-full lc-f-opts"><span>Opciones <span class="lc-hint">(una por línea)</span></span>
+					<textarea rows="4" name="<?php echo esc_attr( $n ); ?>[options]" placeholder="Menos de S/ 1.000&#10;S/ 1.000 a S/ 3.000&#10;Más de S/ 3.000"><?php echo esc_textarea( implode( "\n", (array) ( $f['options'] ?? array() ) ) ); ?></textarea>
+				</label>
+			</div>
+		</div>
+		<?php
+	}
+
 	public static function page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
@@ -316,6 +494,7 @@ class Settings {
 		$tabs     = array(
 			'servicios'      => 'Servicios',
 			'disponibilidad' => 'Disponibilidad',
+			'formulario'     => 'Formulario',
 			'reserva'        => 'Reserva y avisos',
 			'apariencia'     => 'Apariencia',
 			'avanzado'       => 'Avanzado',
@@ -445,6 +624,19 @@ class Settings {
 					</div>
 				</section>
 
+				<!-- Formulario -->
+				<section class="lc-panel" data-lc-panel="formulario">
+					<div class="lc-card">
+						<h2>Campos del formulario</h2>
+						<p class="description">Lo que se le pide a la persona después de elegir el horario. Nombre y correo son obligatorios porque con ellos se envía la invitación. Las respuestas llegan en el correo de aviso, en la reserva y en la descripción del evento de Google.</p>
+						<div class="lc-svcs" data-lc-fields>
+							<?php foreach ( array_values( self::fields( false ) ) as $i => $f ) { self::field_row( $i, $f ); } ?>
+						</div>
+						<template id="lc-field-tpl"><?php self::field_row( '__i__', array( 'type' => 'text', 'active' => 1 ) ); ?></template>
+						<button type="button" class="button lc-field-add">+ Agregar campo</button>
+					</div>
+				</section>
+
 				<!-- Reserva y avisos -->
 				<section class="lc-panel" data-lc-panel="reserva">
 					<div class="lc-card">
@@ -458,9 +650,8 @@ class Settings {
 						<h2>Evento y avisos</h2>
 						<table class="form-table" role="presentation">
 							<tr><th>Título del evento en Google</th><td><input class="large-text" name="<?php echo esc_attr( $n ); ?>[event_title]" value="<?php echo esc_attr( $s['event_title'] ); ?>"></td></tr>
-							<tr><th>Descripción del evento</th><td><textarea class="large-text" rows="6" name="<?php echo esc_attr( $n ); ?>[event_desc]"><?php echo esc_textarea( $s['event_desc'] ); ?></textarea><p class="description">Variables: <code>{service}</code> <code>{name}</code> <code>{email}</code> <code>{phone}</code> <code>{notes}</code> <code>{site}</code></p></td></tr>
+							<tr><th>Descripción del evento</th><td><textarea class="large-text" rows="6" name="<?php echo esc_attr( $n ); ?>[event_desc]"><?php echo esc_textarea( $s['event_desc'] ); ?></textarea><p class="description">Variables: <code>{answers}</code> (respuestas de los campos propios; si no la pones se agregan al final) <code>{service}</code> <code>{name}</code> <code>{email}</code> <code>{phone}</code> <code>{notes}</code> <code>{site}</code></p></td></tr>
 							<tr><th>Google Meet</th><td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[create_meet]" value="1" <?php checked( $s['create_meet'] ); ?>> Crear enlace de Meet en cada reunión</label></td></tr>
-							<tr><th>Teléfono</th><td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[phone_required]" value="1" <?php checked( $s['phone_required'] ); ?>> Obligatorio</label></td></tr>
 							<tr><th>Avisar a</th><td><input class="regular-text" name="<?php echo esc_attr( $n ); ?>[notify_email]" value="<?php echo esc_attr( $s['notify_email'] ); ?>"><p class="description">Correos separados por coma. Vacío = sin aviso.</p></td></tr>
 						</table>
 					</div>

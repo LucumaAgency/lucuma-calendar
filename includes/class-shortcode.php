@@ -61,6 +61,19 @@ class Shortcode {
 						Settings::services()
 					),
 					'servicesTitle' => $s['services_title'],
+					'fields'        => array_map(
+						function ( $f ) {
+							return array(
+								'id'          => $f['id'],
+								'type'        => $f['type'],
+								'label'       => $f['label'],
+								'placeholder' => $f['placeholder'],
+								'options'     => array_values( (array) $f['options'] ),
+								'required'    => (bool) $f['required'],
+							);
+						},
+						Settings::fields()
+					),
 					'maxDays'       => (int) $s['max_days'],
 					'meet'          => (bool) ( $s['create_meet'] && Google::is_connected() ),
 					'phoneRequired' => (bool) $s['phone_required'],

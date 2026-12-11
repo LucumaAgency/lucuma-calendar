@@ -56,7 +56,7 @@ class Bookings {
 		if ( is_wp_error( $id ) ) {
 			return $id;
 		}
-		foreach ( array( 'service', 'service_name', 'start', 'end', 'name', 'email', 'phone', 'notes', 'tz', 'source' ) as $k ) {
+		foreach ( array( 'service', 'service_name', 'answers', 'start', 'end', 'name', 'email', 'phone', 'notes', 'tz', 'source' ) as $k ) {
 			update_post_meta( $id, '_lc_' . $k, $b[ $k ] ?? '' );
 		}
 		return $id;
@@ -182,6 +182,11 @@ class Bookings {
 					'Evento Google'   => self::meta( $post->ID, 'google_event_id' ),
 					'Error Google'    => self::meta( $post->ID, 'google_error' ),
 				);
+				foreach ( (array) self::meta( $post->ID, 'answers' ) as $q => $a ) {
+					if ( is_string( $q ) && '' !== $q ) {
+						$rows = array_slice( $rows, 0, 7, true ) + array( $q => $a ) + array_slice( $rows, 7, null, true );
+					}
+				}
 				echo '<table class="widefat striped"><tbody>';
 				foreach ( $rows as $k => $v ) {
 					if ( '' === $v || null === $v ) {

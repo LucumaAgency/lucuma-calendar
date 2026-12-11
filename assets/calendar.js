@@ -64,10 +64,7 @@
 		'<form class="lc-form" hidden novalidate>' +
 		'<button type="button" class="lc-back lc-to-pick">' + ICON_L + '<span>Cambiar horario</span></button>' +
 		'<p class="lc-chosen"></p>' +
-		'<label><span class="lc-lbl">Nombre</span><input name="name" required autocomplete="name" maxlength="120"></label>' +
-		'<label><span class="lc-lbl">Correo</span><input type="email" name="email" required autocomplete="email"></label>' +
-		'<label class="lc-l-phone"><span class="lc-lbl">Teléfono / WhatsApp <span class="lc-opt">(opcional)</span></span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>' +
-		'<label><span class="lc-lbl">¿Algo que debamos saber? <span class="lc-opt">(opcional)</span></span><textarea name="notes" rows="3" maxlength="2000"></textarea></label>' +
+		'<div class="lc-fields"></div>' +
 		'<div class="lc-hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>' +
 		'<p class="lc-error" role="alert"></p>' +
 		'<button type="submit" class="lc-submit">Confirmar reunión</button>' +
@@ -121,10 +118,46 @@
 			var arrow = document.createElement('span'); arrow.className = 'lc-svc-go'; arrow.innerHTML = ICON_R; b.appendChild(arrow);
 			svcList.appendChild(b);
 		});
-		if (C.phoneRequired) {
-			$('.lc-l-phone input').required = true;
-			$('.lc-l-phone .lc-opt').remove();
-		}
+		// Campos del formulario (configurables en el panel).
+		var FIELDS = C.fields && C.fields.length ? C.fields : [
+			{ id: 'name', type: 'text', label: 'Nombre', required: true },
+			{ id: 'email', type: 'email', label: 'Correo', required: true },
+			{ id: 'phone', type: 'tel', label: 'Teléfono / WhatsApp', required: !!C.phoneRequired },
+			{ id: 'notes', type: 'textarea', label: '¿Algo que debamos saber?', required: false }
+		];
+		var AUTO = { name: 'name', email: 'email', phone: 'tel' };
+		var fbox = $('.lc-fields');
+		FIELDS.forEach(function (f) {
+			var wrap = document.createElement('label');
+			wrap.className = 'lc-field lc-field-' + f.type;
+			var lbl = document.createElement('span');
+			lbl.className = 'lc-lbl';
+			lbl.textContent = f.label + ' ';
+			if (!f.required && f.type !== 'checkbox') {
+				var o = document.createElement('span'); o.className = 'lc-opt'; o.textContent = '(opcional)'; lbl.appendChild(o);
+			}
+			var el;
+			if (f.type === 'textarea') {
+				el = document.createElement('textarea'); el.rows = 3; el.maxLength = 2000;
+			} else if (f.type === 'select') {
+				el = document.createElement('select');
+				var ph = document.createElement('option'); ph.value = ''; ph.textContent = f.placeholder || 'Elige una opción'; el.appendChild(ph);
+				(f.options || []).forEach(function (v) { var op = document.createElement('option'); op.value = v; op.textContent = v; el.appendChild(op); });
+			} else {
+				el = document.createElement('input');
+				el.type = f.type === 'checkbox' ? 'checkbox' : (f.type === 'email' ? 'email' : (f.type === 'tel' ? 'tel' : 'text'));
+				if (f.type !== 'checkbox') el.maxLength = f.id === 'name' ? 120 : 300;
+				if (f.value) el.value = f.value;
+			}
+			el.name = 'lcf_' + f.id;
+			el.dataset.field = f.id;
+			if (f.required) el.required = true;
+			if (f.placeholder && f.type !== 'select' && f.type !== 'checkbox') el.placeholder = f.placeholder;
+			if (AUTO[f.id]) el.autocomplete = AUTO[f.id];
+			if (f.type === 'checkbox') { wrap.appendChild(el); wrap.appendChild(lbl); }
+			else { wrap.appendChild(lbl); wrap.appendChild(el); }
+			fbox.appendChild(wrap);
+		});
 
 		// Cabecera de días (semana empieza en lunes).
 		var week = $('.lc-week');
@@ -292,7 +325,7 @@
 			$('.lc-error').textContent = '';
 			show('form');
 			track('lucuma_calendar_slot_select', Object.assign({ lc_date: state.day, lc_slot: iso }, base));
-			var first = $('.lc-form input[name="name"]');
+			var first = $('.lc-fields input, .lc-fields textarea, .lc-fields select');
 			if (first) first.focus({ preventScroll: true });
 		}
 
@@ -302,21 +335,30 @@
 			var f = $('.lc-form');
 			var err = $('.lc-error');
 			var F = function (n) { return f.querySelector('[name="' + n + '"]'); };
+			var answers = {};
+			var invalid = null;
+			FIELDS.forEach(function (fd) {
+				var el = f.querySelector('[data-field="' + fd.id + '"]');
+				if (!el) return;
+				var v = fd.type === 'checkbox' ? (el.checked ? '1' : '') : el.value.trim();
+				answers[fd.id] = v;
+				if (invalid) return;
+				if (fd.required && !v) invalid = { el: el, msg: fd.type === 'checkbox' ? 'Marca la casilla: ' + fd.label : 'Completa: ' + fd.label };
+				else if (fd.type === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) invalid = { el: el, msg: 'Escribe un correo válido.' };
+			});
+			if (invalid) { err.textContent = invalid.msg; invalid.el.focus(); return; }
 			var data = {
 				service: state.sv.id,
 				start: state.slot,
-				name: F('name').value.trim(),
-				email: F('email').value.trim(),
-				phone: F('phone').value.trim(),
-				notes: F('notes').value.trim(),
+				name: answers.name || '',
+				email: answers.email || '',
+				phone: answers.phone || '',
+				notes: answers.notes || '',
+				fields: answers,
 				website: F('website').value,
 				tz: TZ,
 				source: location.href.split('#')[0]
 			};
-			if (!data.name) { err.textContent = 'Escribe tu nombre.'; F('name').focus(); return; }
-			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) { err.textContent = 'Escribe un correo válido.'; F('email').focus(); return; }
-			if (C.phoneRequired && !data.phone) { err.textContent = 'Escribe tu teléfono.'; F('phone').focus(); return; }
-
 			err.textContent = '';
 			state.busy = true;
 			var btn = $('.lc-submit');

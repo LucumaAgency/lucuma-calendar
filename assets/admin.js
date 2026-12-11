@@ -160,47 +160,60 @@
 	});
 	drawChips();
 
-	/* ---------- Servicios ---------- */
-	var box = $('[data-lc-svcs]');
-	var tpl = document.getElementById('lc-svc-tpl');
+	/* ---------- Listas editables: servicios y campos ---------- */
 	var seq = Date.now();
-
-	function refresh() {
-		var items = $$('[data-lc-svc]', box);
-		items.forEach(function (it, i) {
-			$('.lc-svc-up', it).disabled = i === 0;
-			$('.lc-svc-down', it).disabled = i === items.length - 1;
+	function list(box, tpl, addBtn, opts) {
+		if (!box || !tpl || !addBtn) return;
+		var item = opts.item;
+		function refresh() {
+			var items = $$(item, box);
+			items.forEach(function (it, i) {
+				$('.lc-svc-up', it).disabled = i === 0;
+				$('.lc-svc-down', it).disabled = i === items.length - 1;
+			});
+		}
+		addBtn.addEventListener('click', function () {
+			var wrap = document.createElement('div');
+			wrap.innerHTML = tpl.innerHTML.replace(/__i__/g, 'n' + (seq++)).trim();
+			var it = wrap.firstElementChild;
+			box.appendChild(it);
+			refresh();
+			$('.lc-svc-name', it).focus();
 		});
+		box.addEventListener('click', function (e) {
+			var it = e.target.closest(item);
+			if (!it) return;
+			if (e.target.closest('.lc-svc-del')) {
+				if (opts.min && $$(item, box).length <= opts.min) { alert(opts.minMsg); return; }
+				if (confirm(opts.delMsg)) { it.remove(); refresh(); }
+			} else if (e.target.closest('.lc-svc-up') && it.previousElementSibling) {
+				box.insertBefore(it, it.previousElementSibling); refresh();
+			} else if (e.target.closest('.lc-svc-down') && it.nextElementSibling) {
+				box.insertBefore(it.nextElementSibling, it); refresh();
+			}
+		});
+		box.addEventListener('input', function (e) {
+			if (e.target.classList.contains('lc-svc-name')) {
+				$('.lc-svc-title', e.target.closest(item)).textContent = e.target.value || opts.empty;
+			}
+		});
+		box.addEventListener('change', function (e) {
+			if (e.target.classList.contains('lc-type')) {
+				var it = e.target.closest(item);
+				it.dataset.type = e.target.value;
+				$('.lc-type-badge', it).textContent = e.target.options[e.target.selectedIndex].text;
+			}
+		});
+		refresh();
 	}
 
-	$('.lc-svc-add').addEventListener('click', function () {
-		var html = tpl.innerHTML.replace(/__i__/g, 'n' + (seq++));
-		var wrap = document.createElement('div');
-		wrap.innerHTML = html.trim();
-		var it = wrap.firstElementChild;
-		box.appendChild(it);
-		refresh();
-		$('.lc-svc-name', it).focus();
+	list($('[data-lc-svcs]'), document.getElementById('lc-svc-tpl'), $('.lc-svc-add'), {
+		item: '[data-lc-svc]', min: 1, minMsg: 'Debe quedar al menos un servicio.',
+		delMsg: '¿Eliminar este servicio? Las reservas ya hechas no se borran.', empty: 'Nuevo servicio'
 	});
-
-	box.addEventListener('click', function (e) {
-		var it = e.target.closest('[data-lc-svc]');
-		if (!it) return;
-		if (e.target.closest('.lc-svc-del')) {
-			if ($$('[data-lc-svc]', box).length === 1) { alert('Debe quedar al menos un servicio.'); return; }
-			if (confirm('¿Eliminar este servicio? Las reservas ya hechas no se borran.')) { it.remove(); refresh(); }
-		} else if (e.target.closest('.lc-svc-up') && it.previousElementSibling) {
-			box.insertBefore(it, it.previousElementSibling); refresh();
-		} else if (e.target.closest('.lc-svc-down') && it.nextElementSibling) {
-			box.insertBefore(it.nextElementSibling, it); refresh();
-		}
+	list($('[data-lc-fields]'), document.getElementById('lc-field-tpl'), $('.lc-field-add'), {
+		item: '[data-lc-field]', delMsg: '¿Eliminar este campo? Las respuestas ya guardadas no se borran.', empty: 'Nuevo campo'
 	});
-	box.addEventListener('input', function (e) {
-		if (e.target.classList.contains('lc-svc-name')) {
-			$('.lc-svc-title', e.target.closest('[data-lc-svc]')).textContent = e.target.value || 'Nuevo servicio';
-		}
-	});
-	refresh();
 
 	/* Aviso si se intenta guardar con bloques mal puestos. */
 	$('.lc-form').addEventListener('submit', function (e) {

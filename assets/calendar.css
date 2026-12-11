@@ -121,11 +121,15 @@
 .lucuma-cal .lc-chosen { padding: 12px 14px; border-radius: 10px; background: var(--lc-soft); color: var(--lc-accent); font-weight: 700; }
 .lucuma-cal .lc-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; margin: 0; color: var(--lc-text); }
 .lucuma-cal .lc-opt { font-weight: 400; color: var(--lc-muted); }
-.lucuma-cal .lc-form input, .lucuma-cal .lc-form textarea {
+.lucuma-cal .lc-fields { display: grid; gap: 14px; }
+.lucuma-cal .lc-form input, .lucuma-cal .lc-form textarea, .lucuma-cal .lc-form select {
 	width: 100%; margin: 0; padding: 11px 12px; border: 1px solid #d5d8de; border-radius: 10px;
 	font: inherit; font-weight: 400; color: var(--lc-text); background: #fff; box-shadow: none;
 }
-.lucuma-cal .lc-form input:focus, .lucuma-cal .lc-form textarea:focus { outline: 2px solid var(--lc-accent); outline-offset: 0; border-color: transparent; }
+.lucuma-cal .lc-form select { height: auto; appearance: auto; cursor: pointer; }
+.lucuma-cal .lc-form .lc-field-checkbox { display: flex; align-items: flex-start; gap: 10px; font-weight: 500; cursor: pointer; }
+.lucuma-cal .lc-form .lc-field-checkbox input { width: 18px; height: 18px; flex: none; margin: 1px 0 0; padding: 0; accent-color: var(--lc-accent); }
+.lucuma-cal .lc-form input:focus, .lucuma-cal .lc-form textarea:focus, .lucuma-cal .lc-form select:focus { outline: 2px solid var(--lc-accent); outline-offset: 0; border-color: transparent; }
 .lucuma-cal .lc-hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
 .lucuma-cal .lc-error { min-height: 1.2em; color: #b42318; font-size: 14px; }
 .lucuma-cal .lc-error:empty { display: none; }

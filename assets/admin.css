@@ -90,3 +90,11 @@
 	.lc-svc-grid { grid-template-columns: 1fr; }
 	.lc-conn { flex-direction: column; align-items: flex-start; }
 }
+
+/* Campos del formulario */
+.lc-badge { display: inline-block; padding: 2px 8px; border-radius: 20px; background: #f0f0f1; color: #50575e; font-size: 11px; font-weight: 600; }
+.lc-badge-soft { background: #eef3fd; color: #0b2660; }
+.lc-fieldrow:not([data-type=select]) .lc-f-opts { display: none; }
+.lc-fieldrow[data-type=checkbox] .lc-f-ph { visibility: hidden; }
+.lc-fieldrow.is-builtin { background: #fff; }
+.lc-fieldrow select { width: 100%; max-width: none; }

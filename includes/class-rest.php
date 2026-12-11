@@ -148,8 +148,54 @@ class Rest {
 		if ( ! is_email( $email ) ) {
 			return self::error( 'lc_email', 'Escribe un correo válido.', 400 );
 		}
-		if ( $s['phone_required'] && '' === $phone ) {
-			return self::error( 'lc_phone', 'Escribe tu teléfono.', 400 );
+		// Campos configurables: visibles, obligatorios y propios.
+		$vals    = isset( $p['fields'] ) && is_array( $p['fields'] ) ? $p['fields'] : array();
+		$answers = array();
+		$custom  = array();
+		$active  = array();
+		foreach ( Settings::fields() as $f ) {
+			$active[ $f['id'] ] = true;
+			if ( 'name' === $f['id'] || 'email' === $f['id'] ) {
+				continue;
+			}
+			if ( 'phone' === $f['id'] ) {
+				$v = $phone;
+			} elseif ( 'notes' === $f['id'] ) {
+				$v = $notes;
+			} else {
+				$raw = $vals[ $f['id'] ] ?? '';
+				$raw = is_scalar( $raw ) ? (string) $raw : '';
+				switch ( $f['type'] ) {
+					case 'checkbox':
+						$v = '' !== $raw && '0' !== $raw ? 'Sí' : '';
+						break;
+					case 'textarea':
+						$v = mb_substr( sanitize_textarea_field( $raw ), 0, 2000 );
+						break;
+					case 'select':
+						$v = sanitize_text_field( $raw );
+						if ( '' !== $v && ! in_array( $v, (array) $f['options'], true ) ) {
+							return self::error( 'lc_field', 'Elige una opción válida en: ' . $f['label'], 400 );
+						}
+						break;
+					default:
+						$v = mb_substr( sanitize_text_field( $raw ), 0, 300 );
+				}
+			}
+			if ( $f['required'] && '' === $v ) {
+				return self::error( 'lc_field', ( 'checkbox' === $f['type'] ? 'Marca la casilla: ' : 'Completa: ' ) . $f['label'], 400 );
+			}
+			if ( '' !== $v && ! $f['builtin'] ) {
+				$answers[ $f['label'] ] = $v;
+				$custom[ $f['id'] ]     = $v;
+			}
+		}
+		// Un campo fijo oculto no se guarda aunque llegue.
+		if ( empty( $active['phone'] ) ) {
+			$phone = '';
+		}
+		if ( empty( $active['notes'] ) ) {
+			$notes = '';
 		}
 		if ( ! $start ) {
 			return self::error( 'lc_start', 'Elige un horario.', 400 );
@@ -187,6 +233,7 @@ class Rest {
 			$booking = array(
 				'service'      => $sv['id'],
 				'service_name' => $sv['name'],
+				'answers'      => $answers,
 				'start'  => $start,
 				'end'    => $end,
 				'name'   => $name,
@@ -204,7 +251,17 @@ class Rest {
 			$meet      = '';
 			$google_ok = false;
 			if ( Google::is_connected() ) {
+				$ans_txt = '';
+				foreach ( $answers as $q => $a ) {
+					$ans_txt .= $q . ': ' . $a . "\n";
+				}
+				$ans_txt = trim( $ans_txt );
+				$desc_tpl = $s['event_desc'];
+				if ( $ans_txt && false === strpos( $desc_tpl, '{answers}' ) ) {
+					$desc_tpl .= "\n\n{answers}";
+				}
 				$vars  = array(
+					'{answers}' => $ans_txt,
 					'{service}' => $sv['name'],
 					'{name}'  => $name,
 					'{email}' => $email,
@@ -215,8 +272,8 @@ class Rest {
 				$event = Google::create_event(
 					$s['calendar_id'],
 					array(
-						'summary'     => strtr( $s['event_title'], $vars ),
-						'description' => strtr( $s['event_desc'], $vars ),
+						'summary'     => strtr( $s['event_title'], $vars + self::field_vars( $custom ) ),
+						'description' => strtr( $desc_tpl, $vars + self::field_vars( $custom ) ),
 						'start'       => array(
 							'dateTime' => gmdate( 'Y-m-d\TH:i:s\Z', $start ),
 							'timeZone' => $tz->getName(),
@@ -267,6 +324,15 @@ class Rest {
 		}
 	}
 
+	/** {id} de cada campo propio, para usarlos sueltos en el título o la descripción del evento. */
+	private static function field_vars( array $custom ) {
+		$out = array();
+		foreach ( $custom as $id => $v ) {
+			$out[ '{' . $id . '}' ] = $v;
+		}
+		return $out;
+	}
+
 	private static function when( $ts ) {
 		$tz = Availability::tz();
 		return wp_date( 'l d/m/Y \a \l\a\s H:i', $ts, $tz ) . ' (' . $tz->getName() . ')';
@@ -288,6 +354,9 @@ class Rest {
 			'Notas: ' . ( $b['notes'] ?: '—' ),
 			'Página: ' . ( $b['source'] ?: '—' ),
 		);
+		foreach ( (array) ( $b['answers'] ?? array() ) as $q => $a ) {
+			$lines[] = $q . ': ' . $a;
+		}
 		if ( $meet ) {
 			$lines[] = 'Meet: ' . $meet;
 		}
