@@ -3,7 +3,7 @@
  * Plugin Name:       Lucuma Calendar
  * Plugin URI:        https://github.com/LucumaAgency/lucuma-calendar
  * Description:       Agenda de reuniones conectada a Google Calendar (con Google Meet) y con eventos para Google Tag Manager. Shortcode: [lucuma_calendar]
- * Version:           0.2.0
+ * Version:           0.3.0
  * Author:            Lucuma Agency
  * Author URI:        https://lucumaagency.com
  * Text Domain:       lucuma-calendar
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LUCUMA_CAL_VERSION', '0.2.0' );
+define( 'LUCUMA_CAL_VERSION', '0.3.0' );
 define( 'LUCUMA_CAL_FILE', __FILE__ );
 define( 'LUCUMA_CAL_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LUCUMA_CAL_URL', plugin_dir_url( __FILE__ ) );

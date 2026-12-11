@@ -25,8 +25,9 @@ class Rest {
 				'callback'            => array( __CLASS__, 'availability' ),
 				'permission_callback' => '__return_true',
 				'args'                => array(
-					'from' => array( 'required' => true ),
-					'to'   => array( 'required' => true ),
+					'from'    => array( 'required' => true ),
+					'to'      => array( 'required' => true ),
+					'service' => array( 'required' => false ),
 				),
 			)
 		);
@@ -54,6 +55,15 @@ class Rest {
 		return is_string( $d ) && preg_match( '/^\d{4}-\d{2}-\d{2}$/', $d );
 	}
 
+	/** Servicio pedido; sin id usa el primero activo. null = id que no existe o está inactivo. */
+	private static function pick_service( $id ) {
+		$id = sanitize_key( (string) $id );
+		if ( '' === $id ) {
+			return Settings::services()[0];
+		}
+		return Settings::service( $id );
+	}
+
 	private static function error( $code, $msg, $status ) {
 		return new \WP_Error( $code, $msg, array( 'status' => $status ) );
 	}
@@ -75,7 +85,12 @@ class Rest {
 			return self::error( 'lc_range', 'Rango demasiado largo.', 400 );
 		}
 
-		$slots = Availability::slots( $a->modify( '-1 day' )->format( 'Y-m-d' ), $b->modify( '+1 day' )->format( 'Y-m-d' ) );
+		$sv = self::pick_service( $r->get_param( 'service' ) );
+		if ( ! $sv ) {
+			return self::error( 'lc_service', 'Ese servicio ya no está disponible.', 404 );
+		}
+
+		$slots = Availability::slots( $a->modify( '-1 day' )->format( 'Y-m-d' ), $b->modify( '+1 day' )->format( 'Y-m-d' ), true, $sv['duration'] );
 		if ( is_wp_error( $slots ) ) {
 			return self::error( 'lc_unavailable', 'La agenda no está disponible en este momento. Intenta más tarde.', 503 );
 		}
@@ -83,7 +98,8 @@ class Rest {
 		$res = rest_ensure_response(
 			array(
 				'timezone' => Availability::tz()->getName(),
-				'duration' => (int) Settings::get()['duration'],
+				'service'  => $sv['id'],
+				'duration' => (int) $sv['duration'],
 				'slots'    => array_map(
 					function ( $ts ) {
 						return gmdate( 'Y-m-d\TH:i:s\Z', $ts );
@@ -97,7 +113,7 @@ class Rest {
 	}
 
 	/**
-	 * POST /book  { start, name, email, phone, notes, tz, source, website (trampa anti-bots) }
+	 * POST /book  { service, start, name, email, phone, notes, tz, source, website (trampa anti-bots) }
 	 */
 	public static function book( \WP_REST_Request $r ) {
 		$p = $r->get_json_params();
@@ -138,6 +154,11 @@ class Rest {
 		if ( ! $start ) {
 			return self::error( 'lc_start', 'Elige un horario.', 400 );
 		}
+		$sv = self::pick_service( $p['service'] ?? '' );
+		if ( ! $sv ) {
+			return self::error( 'lc_service', 'Ese servicio ya no está disponible. Recarga la página.', 400 );
+		}
+		$dur = (int) $sv['duration'];
 
 		// Candado para que dos personas no tomen el mismo horario a la vez.
 		$lock = 'lucuma_cal_lock_' . $start;
@@ -151,7 +172,7 @@ class Rest {
 		try {
 			$tz   = Availability::tz();
 			$day  = ( new \DateTimeImmutable( '@' . $start ) )->setTimezone( $tz )->format( 'Y-m-d' );
-			$free = Availability::slots( $day, $day, false );
+			$free = Availability::slots( $day, $day, false, $dur );
 
 			if ( is_wp_error( $free ) ) {
 				return self::error( 'lc_unavailable', 'La agenda no está disponible en este momento. Intenta más tarde.', 503 );
@@ -162,8 +183,10 @@ class Rest {
 
 			set_transient( $rl, $hits + 1, HOUR_IN_SECONDS );
 
-			$end     = $start + (int) $s['duration'] * 60;
+			$end     = $start + $dur * 60;
 			$booking = array(
+				'service'      => $sv['id'],
+				'service_name' => $sv['name'],
 				'start'  => $start,
 				'end'    => $end,
 				'name'   => $name,
@@ -182,6 +205,7 @@ class Rest {
 			$google_ok = false;
 			if ( Google::is_connected() ) {
 				$vars  = array(
+					'{service}' => $sv['name'],
 					'{name}'  => $name,
 					'{email}' => $email,
 					'{phone}' => $phone ?: '—',
@@ -230,6 +254,7 @@ class Rest {
 			return rest_ensure_response(
 				array(
 					'ok'         => true,
+					'service'    => $sv['id'],
 					'booking_id' => $id,
 					'start'      => gmdate( 'Y-m-d\TH:i:s\Z', $start ),
 					'end'        => gmdate( 'Y-m-d\TH:i:s\Z', $end ),
@@ -255,6 +280,7 @@ class Rest {
 		$lines = array(
 			'Nueva reunión agendada.',
 			'',
+			'Servicio: ' . $b['service_name'],
 			'Cuándo: ' . self::when( $b['start'] ),
 			'Nombre: ' . $b['name'],
 			'Correo: ' . $b['email'],
@@ -272,7 +298,7 @@ class Rest {
 		$lines[] = '';
 		$lines[] = 'Ver reserva: ' . admin_url( 'post.php?post=' . $id . '&action=edit' );
 
-		wp_mail( $to, 'Nueva reunión: ' . $b['name'] . ' · ' . wp_date( 'd/m H:i', $b['start'], Availability::tz() ), implode( "\n", $lines ) );
+		wp_mail( $to, 'Nueva reunión: ' . $b['service_name'] . ' · ' . $b['name'] . ' · ' . wp_date( 'd/m H:i', $b['start'], Availability::tz() ), implode( "\n", $lines ) );
 	}
 
 	/** Solo cuando Google no envió la invitación. */
@@ -280,13 +306,13 @@ class Rest {
 		$s = Settings::get();
 		wp_mail(
 			$b['email'],
-			'Reunión confirmada: ' . $s['meeting_title'],
+			'Reunión confirmada: ' . $b['service_name'],
 			implode(
 				"\n",
 				array(
 					'Hola ' . $b['name'] . ',',
 					'',
-					'Tu reunión quedó agendada para el ' . self::when( $b['start'] ) . '.',
+					'Tu reunión (' . $b['service_name'] . ') quedó agendada para el ' . self::when( $b['start'] ) . '.',
 					'Te escribiremos con el enlace de la reunión.',
 					'',
 					get_bloginfo( 'name' ),

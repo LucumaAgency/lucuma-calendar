@@ -2,10 +2,11 @@
 
 Plugin de WordPress para agendar reuniones, estilo Calendly/TidyCal, conectado a Google Calendar y con eventos para Google Tag Manager. Es la base para crecer hacia algo tipo Amelia (ver Hoja de ruta).
 
-## Qué hace (v0.1.0)
+## Qué hace (v0.3.0)
 
-- Shortcode `[lucuma_calendar]`: calendario mensual → horarios del día → formulario → confirmación. Funciona en páginas normales y en el elemento Shortcode de Bricks.
-- Horarios por día de la semana, duración, intervalo, margen entre reuniones, aviso mínimo, días abiertos y fechas bloqueadas.
+- Shortcode `[lucuma_calendar]`: servicio → calendario mensual → horarios del día → formulario → confirmación. Con un solo servicio activo se salta el primer paso.
+- **Servicios** (pestaña Servicios): nombre, duración, precio o nota y descripción; se activan, ordenan y eliminan desde el panel. La duración de cada servicio define sus horarios. Funciona en páginas normales y en el elemento Shortcode de Bricks.
+- Disponibilidad visual (pestaña Disponibilidad): días con interruptor, varios bloques por día, "Copiar a todos", intervalo, margen, aviso mínimo, días abiertos y días bloqueados (un día o un rango, guardados como `AAAA-MM-DD` o `AAAA-MM-DD..AAAA-MM-DD`).
 - Google Calendar: lee los ocupados (freeBusy) de uno o varios calendarios y crea el evento con el cliente como invitado + enlace de Google Meet. Google le manda la invitación al cliente.
 - El visitante ve los horarios convertidos a su zona horaria (sirve para clientes de Perú y de EE. UU.).
 - Reservas guardadas en WordPress (menú Lucuma Calendar › Reservas). Mandar una reserva a la papelera cancela el evento en Google y avisa al invitado.
@@ -18,7 +19,7 @@ Plugin de WordPress para agendar reuniones, estilo Calendly/TidyCal, conectado a
 2. Actívalo. Los enlaces permanentes deben estar en "Nombre de la entrada" y el sitio debe tener https (la conexión usa la REST API).
 3. Ve a **Lucuma Calendar › Ajustes**, configura horarios y pega `[lucuma_calendar]` en la página de agenda.
 
-Atributos opcionales del shortcode: `title`, `description`, `accent` (ej. `[lucuma_calendar accent="#1C8E80"]`).
+Atributos opcionales del shortcode: `title`, `description`, `accent` (ej. `[lucuma_calendar accent="#1C8E80"]`) y `service` (id del servicio, abre directo en él: `[lucuma_calendar service="diagnostico-web"]`; el id se ve en cada servicio del panel).
 
 ## Conectar Google Calendar
 
@@ -62,7 +63,7 @@ Igual que los pasos 1 a 5, pero en el Google Cloud del cliente y con la URI que 
 
 ## Eventos para Google Tag Manager
 
-Todos se envían a `window.dataLayer` con `lc_meeting` (título) y `lc_duration` (minutos).
+Todos se envían a `window.dataLayer` con `lc_meeting` (título) y, desde que se elige el servicio, `lc_service` (id), `lc_service_name` y `lc_duration` (minutos). Evento extra: `lucuma_calendar_service_select` (elige un servicio).
 
 | Evento | Cuándo | Datos extra |
 |---|---|---|
@@ -97,13 +98,16 @@ includes/class-bookings.php    CPT lc_booking, listado, cancelación
 includes/class-rest.php        /availability, /book, /oauth
 includes/class-shortcode.php   [lucuma_calendar]
 assets/calendar.js|css         interfaz (JS sin dependencias)
+assets/admin.js|css            panel: pestañas, editor de horarios, bloqueos y servicios
 ```
 
-Endpoints: `GET /wp-json/lucuma-calendar/v1/availability?from=AAAA-MM-DD&to=AAAA-MM-DD`, `POST /wp-json/lucuma-calendar/v1/book`.
+Endpoints: `GET /wp-json/lucuma-calendar/v1/availability?from=AAAA-MM-DD&to=AAAA-MM-DD&service=id`, `POST /wp-json/lucuma-calendar/v1/book` (`service` en el cuerpo). Sin `service` se usa el primer servicio activo.
+
+Variables del evento de Google: `{service}` `{name}` `{email}` `{phone}` `{notes}` `{site}`.
 
 ## Hoja de ruta (hacia "tipo Amelia")
 
-- Tipos de reunión (varios shortcodes/servicios con duración, preguntas y calendario propios).
+- Servicios con horario, preguntas y calendario propios (hoy comparten el horario semanal).
 - Varios colaboradores, cada uno con su Google conectado, y asignación por turnos.
 - Enlaces para reprogramar y cancelar desde el correo del cliente.
 - Recordatorios por correo/WhatsApp (24 h y 1 h antes).
@@ -113,5 +117,6 @@ Endpoints: `GET /wp-json/lucuma-calendar/v1/availability?from=AAAA-MM-DD&to=AAAA
 
 ## Bitácora
 
+- **2026-12-10** · v0.3.0: servicios (paso previo al calendario, duración propia, `service=` en el shortcode, `{service}` en el evento, columna en Reservas); panel con pestañas, editor visual de horarios y días bloqueados por rango; calendario rediseñado (flechas SVG, reseteo de estilos del tema, salta al primer mes con horarios). Arreglo: el horario semanal guardado se ignoraba (`wp_parse_args` renumeraba los días).
 - **2026-12-10** · v0.2.0: conexión de un clic con Google vía broker de Lucuma (lucumaagency.com); credenciales propias pasan a modo avanzado.
 - **2026-12-10** · v0.1.0: primera versión (calendario, Google Calendar + Meet, reservas, GTM).

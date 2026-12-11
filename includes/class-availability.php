@@ -33,20 +33,41 @@ class Availability {
 		return $out;
 	}
 
+	/** Fechas bloqueadas: una por línea (AAAA-MM-DD) o rangos AAAA-MM-DD..AAAA-MM-DD. */
 	public static function blocked_dates() {
-		preg_match_all( '/\d{4}-\d{2}-\d{2}/', Settings::get()['blocked'], $m );
-		return array_flip( $m[0] );
+		$out = array();
+		foreach ( preg_split( '/\R/', (string) Settings::get()['blocked'] ) as $line ) {
+			if ( ! preg_match( '/^\s*(\d{4}-\d{2}-\d{2})(?:\s*(?:\.\.|a|al|-{1,2}|–)\s*(\d{4}-\d{2}-\d{2}))?/u', $line, $m ) ) {
+				continue;
+			}
+			$a = $m[1];
+			$b = isset( $m[2] ) && $m[2] ? $m[2] : $a;
+			if ( $b < $a ) {
+				list( $a, $b ) = array( $b, $a );
+			}
+			try {
+				$d   = new \DateTimeImmutable( $a );
+				$end = new \DateTimeImmutable( $b );
+			} catch ( \Exception $e ) {
+				continue;
+			}
+			for ( $i = 0; $d <= $end && $i < 400; $i++, $d = $d->modify( '+1 day' ) ) {
+				$out[ $d->format( 'Y-m-d' ) ] = true;
+			}
+		}
+		return $out;
 	}
 
 	/**
 	 * Horarios libres (timestamps de inicio) entre dos fechas del negocio, ambas incluidas.
 	 *
+	 * @param int $duration Minutos del servicio (0 = duración por defecto).
 	 * @return int[]|\WP_Error
 	 */
-	public static function slots( $from_date, $to_date, $use_cache = true ) {
+	public static function slots( $from_date, $to_date, $use_cache = true, $duration = 0 ) {
 		$s    = Settings::get();
 		$tz   = self::tz();
-		$dur  = (int) $s['duration'];
+		$dur  = (int) $duration ?: (int) $s['duration'];
 		$step = (int) $s['step'];
 		$buf  = (int) $s['buffer'] * 60;
 

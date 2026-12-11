@@ -1,0 +1,92 @@
+/* Lucuma Calendar · panel */
+.lc-admin { --lc: #174FCA; max-width: 1000px; }
+.lc-admin .lc-h1 { display: flex; align-items: center; gap: 8px; }
+.lc-admin .lc-h1 .dashicons { color: var(--lc); font-size: 26px; width: 26px; height: 26px; }
+.lc-admin .lc-card { background: #fff; border: 1px solid #dcdcde; border-radius: 10px; padding: 20px 24px; margin: 16px 0; }
+.lc-admin .lc-card h2 { margin: 0 0 6px; font-size: 16px; }
+.lc-admin .lc-card > .description { margin: 0 0 16px; }
+.lc-admin .lc-card .form-table { margin-top: 0; }
+
+/* Conexión */
+.lc-conn { display: flex; align-items: center; justify-content: space-between; gap: 20px; border-left: 4px solid #d63638 !important; }
+.lc-conn.is-on { border-left-color: #00a32a !important; }
+.lc-conn > div { display: grid; gap: 2px; }
+.lc-conn strong { font-size: 14px; }
+.lc-conn span { color: #50575e; }
+.lc-conn .lc-err { color: #b32d2e; }
+.lc-conn form { margin: 0; }
+.lc-broker { background: #f0f6fc !important; border-color: #72aee6 !important; font-size: 13px; line-height: 1.7; }
+
+/* Pestañas */
+.lc-tabs { margin-top: 8px; }
+.lc-admin:not(.lc-js) .lc-panel { display: block; }
+.lc-save { position: sticky; bottom: 0; z-index: 5; padding: 12px 0; background: #f0f0f1; border-top: 1px solid #dcdcde; }
+
+/* Campos */
+.lc-fld { display: grid; gap: 6px; font-weight: 600; font-size: 13px; align-content: start; }
+.lc-fld input[type=text], .lc-fld input[type=number], .lc-fld input:not([type]), .lc-fld textarea { width: 100%; font-weight: 400; }
+.lc-fld-inline { max-width: 420px; margin-bottom: 16px; }
+.lc-hint { font-weight: 400; color: #646970; font-size: 12px; }
+.lc-unit { display: flex; align-items: center; gap: 6px; font-weight: 400; color: #50575e; }
+.lc-unit input { width: 90px !important; }
+
+/* Switch */
+.lc-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+.lc-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.lc-switch span { width: 34px; height: 20px; border-radius: 20px; background: #c3c4c7; position: relative; transition: background .15s; flex: none; }
+.lc-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.lc-switch input:checked + span { background: var(--lc); }
+.lc-switch input:checked + span::after { transform: translateX(14px); }
+.lc-switch input:focus-visible + span { outline: 2px solid var(--lc); outline-offset: 2px; }
+.lc-switch em { font-style: normal; color: #50575e; font-size: 12px; }
+
+/* Horario semanal */
+.lc-week-editor { display: grid; border: 1px solid #e4e4e7; border-radius: 8px; overflow: hidden; }
+.lc-day-row { display: grid; grid-template-columns: 150px 1fr auto; gap: 16px; align-items: start; padding: 14px 16px; border-top: 1px solid #f0f0f1; }
+.lc-day-row:first-child { border-top: 0; }
+.lc-day-row > .lc-switch { padding-top: 6px; }
+.lc-day-row.is-off { background: #fafafa; }
+.lc-day-row.is-off .lc-ranges { display: none; }
+.lc-day-row.is-off .lc-ranges + .lc-day-actions .lc-copy { display: none; }
+.lc-day-row.is-off::after { content: "Cerrado"; grid-column: 2; grid-row: 1; color: #8c8f94; padding-top: 6px; }
+.lc-ranges { display: grid; gap: 8px; }
+.lc-range { display: flex; align-items: center; gap: 8px; }
+.lc-range input[type=time] { width: 120px; }
+.lc-range span { color: #646970; }
+.lc-range.is-bad input { border-color: #d63638; box-shadow: 0 0 0 1px #d63638; }
+.lc-range-del { border: 0; background: none; color: #8c8f94; font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 4px; }
+.lc-range-del:hover { color: #d63638; background: #fcf0f1; }
+.lc-day-actions { display: flex; gap: 14px; padding-top: 6px; white-space: nowrap; }
+.lc-js .lc-day-row .lc-raw { display: none; }
+.lc-admin:not(.lc-js) .lc-day-row { grid-template-columns: 150px 1fr; }
+
+/* Reglas */
+.lc-rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px 28px; }
+
+/* Bloqueos */
+.lc-block-add { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; margin-bottom: 14px; }
+.lc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.lc-chips li { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 4px 6px 4px 12px; border-radius: 20px; background: #eef3fd; color: #0b2660; font-weight: 600; font-size: 12px; }
+.lc-chips li button { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; color: #0b2660; padding: 0 4px; border-radius: 50%; }
+.lc-chips li button:hover { background: rgba(0,0,0,.08); }
+.lc-chips .lc-empty { background: none; color: #646970; font-weight: 400; padding-left: 0; }
+.lc-js .lc-card textarea.lc-raw { display: none; }
+
+/* Servicios */
+.lc-svcs { display: grid; gap: 12px; margin-bottom: 14px; }
+.lc-svc { border: 1px solid #dcdcde; border-radius: 8px; padding: 14px 16px; background: #fcfcfd; }
+.lc-svc-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.lc-svc-title { flex: 1; font-size: 14px; }
+.lc-svc-head .button-link { text-decoration: none; }
+.lc-svc-head .button-link:disabled { opacity: .3; cursor: default; }
+.lc-svc-del { color: #b32d2e !important; }
+.lc-svc-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px 16px; }
+.lc-fld-full { grid-column: 1 / -1; }
+.lc-svc-code { margin: 10px 0 0; color: #646970; font-size: 12px; }
+
+@media (max-width: 782px) {
+	.lc-day-row { grid-template-columns: 1fr; gap: 8px; }
+	.lc-day-row.is-off::after { grid-column: 1; grid-row: auto; padding: 0; }
+	.lc-svc-grid { grid-template-columns: 1fr; }
+	.lc-conn { flex-direction: column; align-items: flex-start; }
+}

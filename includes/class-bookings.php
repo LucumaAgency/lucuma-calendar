@@ -49,14 +49,14 @@ class Bookings {
 			array(
 				'post_type'   => self::CPT,
 				'post_status' => 'publish',
-				'post_title'  => $b['name'] . ' · ' . wp_date( 'd/m/Y H:i', $b['start'], $tz ),
+				'post_title'  => $b['name'] . ' · ' . ( $b['service_name'] ?? '' ) . ' · ' . wp_date( 'd/m/Y H:i', $b['start'], $tz ),
 			),
 			true
 		);
 		if ( is_wp_error( $id ) ) {
 			return $id;
 		}
-		foreach ( array( 'start', 'end', 'name', 'email', 'phone', 'notes', 'tz', 'source' ) as $k ) {
+		foreach ( array( 'service', 'service_name', 'start', 'end', 'name', 'email', 'phone', 'notes', 'tz', 'source' ) as $k ) {
 			update_post_meta( $id, '_lc_' . $k, $b[ $k ] ?? '' );
 		}
 		return $id;
@@ -119,6 +119,7 @@ class Bookings {
 		return array(
 			'cb'       => $cols['cb'] ?? '',
 			'title'    => 'Reserva',
+			'lc_svc'   => 'Servicio',
 			'lc_when'  => 'Fecha y hora',
 			'lc_email' => 'Correo',
 			'lc_phone' => 'Teléfono',
@@ -130,6 +131,9 @@ class Bookings {
 
 	public static function column( $col, $id ) {
 		switch ( $col ) {
+			case 'lc_svc':
+				echo esc_html( self::meta( $id, 'service_name' ) ?: '—' );
+				break;
 			case 'lc_when':
 				$st = (int) self::meta( $id, 'start' );
 				echo esc_html( $st ? wp_date( 'D d/m/Y · H:i', $st, Availability::tz() ) : '' );
@@ -165,6 +169,7 @@ class Bookings {
 				$st   = (int) self::meta( $post->ID, 'start' );
 				$en   = (int) self::meta( $post->ID, 'end' );
 				$rows = array(
+					'Servicio'        => self::meta( $post->ID, 'service_name' ),
 					'Inicio'          => $st ? wp_date( 'l d/m/Y H:i', $st, $tz ) . ' (' . $tz->getName() . ')' : '',
 					'Fin'             => $en ? wp_date( 'H:i', $en, $tz ) : '',
 					'Nombre'          => self::meta( $post->ID, 'name' ),

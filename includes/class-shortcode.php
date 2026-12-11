@@ -6,7 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * [lucuma_calendar]  ·  atributos opcionales: title, description, accent
+ * [lucuma_calendar]  ·  atributos opcionales: title, description, accent, service (id de un servicio: abre directo en él)
  */
 class Shortcode {
 
@@ -27,6 +27,7 @@ class Shortcode {
 				'title'       => $s['meeting_title'],
 				'description' => $s['meeting_desc'],
 				'accent'      => $s['accent'],
+				'service'     => '',
 			),
 			$atts,
 			'lucuma_calendar'
@@ -47,6 +48,19 @@ class Shortcode {
 				array(
 					'rest'          => esc_url_raw( rest_url( Rest::NS . '/' ) ),
 					'duration'      => (int) $s['duration'],
+					'services'      => array_map(
+						function ( $sv ) {
+							return array(
+								'id'       => $sv['id'],
+								'name'     => $sv['name'],
+								'desc'     => $sv['desc'],
+								'duration' => (int) $sv['duration'],
+								'price'    => $sv['price'],
+							);
+						},
+						Settings::services()
+					),
+					'servicesTitle' => $s['services_title'],
 					'maxDays'       => (int) $s['max_days'],
 					'meet'          => (bool) ( $s['create_meet'] && Google::is_connected() ),
 					'phoneRequired' => (bool) $s['phone_required'],
@@ -60,10 +74,11 @@ class Shortcode {
 		$accent = sanitize_hex_color( $atts['accent'] ) ?: '#174FCA';
 
 		return sprintf(
-			'<div class="lucuma-cal" style="--lc-accent:%s" data-title="%s" data-description="%s"><noscript>Activa JavaScript para agendar una reunión.</noscript></div>',
+			'<div class="lucuma-cal" style="--lc-accent:%s" data-title="%s" data-description="%s" data-service="%s"><noscript>Activa JavaScript para agendar una reunión.</noscript></div>',
 			esc_attr( $accent ),
 			esc_attr( $atts['title'] ),
-			esc_attr( $atts['description'] )
+			esc_attr( $atts['description'] ),
+			esc_attr( sanitize_key( $atts['service'] ) )
 		);
 	}
 }
