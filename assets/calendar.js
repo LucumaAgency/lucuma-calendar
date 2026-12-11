@@ -1,0 +1,336 @@
+/* Lucuma Calendar · front-end (sin dependencias) */
+(function () {
+	'use strict';
+
+	var C = window.LucumaCalendar || {};
+	var TZ = (Intl.DateTimeFormat().resolvedOptions().timeZone) || '';
+	var LOCALE = document.documentElement.lang || 'es';
+	var DAY = 864e5;
+
+	function fmt(o) { return new Intl.DateTimeFormat(LOCALE, o); }
+	var fTime = fmt({ hour: 'numeric', minute: '2-digit' });
+	var fDay = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
+	var fMonth = fmt({ month: 'long', year: 'numeric' });
+	var fWeek = fmt({ weekday: 'short' });
+
+	function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+	function pad(n) { return (n < 10 ? '0' : '') + n; }
+	function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+	function url(path) { return C.rest + path.replace('?', C.rest.indexOf('?') > -1 ? '&' : '?'); }
+
+	/* ---------- Google Tag Manager ---------- */
+	function track(event, data) {
+		window.dataLayer = window.dataLayer || [];
+		var o = { event: event, lc_duration: C.duration };
+		for (var k in data) { if (Object.prototype.hasOwnProperty.call(data, k)) o[k] = data[k]; }
+		window.dataLayer.push(o);
+	}
+
+	var TEMPLATE =
+		'<div class="lc-card">' +
+		'<aside class="lc-info">' +
+		'<p class="lc-eyebrow">Agenda una reunión</p>' +
+		'<h3 class="lc-title"></h3>' +
+		'<ul class="lc-facts"><li class="lc-f-dur"></li><li class="lc-f-meet" hidden>Videollamada por Google Meet</li><li class="lc-f-tz"></li></ul>' +
+		'<p class="lc-desc"></p>' +
+		'</aside>' +
+		'<div class="lc-main">' +
+		'<div class="lc-pick">' +
+		'<div class="lc-calendar">' +
+		'<div class="lc-head"><button type="button" class="lc-nav lc-prev" aria-label="Mes anterior">&#8249;</button><strong class="lc-month"></strong><button type="button" class="lc-nav lc-next" aria-label="Mes siguiente">&#8250;</button></div>' +
+		'<div class="lc-week"></div>' +
+		'<div class="lc-grid"></div>' +
+		'<p class="lc-status" aria-live="polite"></p>' +
+		'</div>' +
+		'<div class="lc-times"><p class="lc-day-label"></p><div class="lc-slot-list"></div></div>' +
+		'</div>' +
+		'<form class="lc-form" hidden novalidate>' +
+		'<button type="button" class="lc-back">&#8249; Cambiar horario</button>' +
+		'<p class="lc-chosen"></p>' +
+		'<label>Nombre<input name="name" required autocomplete="name" maxlength="120"></label>' +
+		'<label>Correo<input type="email" name="email" required autocomplete="email"></label>' +
+		'<label class="lc-l-phone">Teléfono / WhatsApp <span class="lc-opt">(opcional)</span><input type="tel" name="phone" autocomplete="tel" maxlength="40"></label>' +
+		'<label>¿De qué quieres hablar? <span class="lc-opt">(opcional)</span><textarea name="notes" rows="3" maxlength="2000"></textarea></label>' +
+		'<div class="lc-hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>' +
+		'<p class="lc-error" role="alert"></p>' +
+		'<button type="submit" class="lc-submit">Confirmar reunión</button>' +
+		'</form>' +
+		'<div class="lc-done" hidden>' +
+		'<div class="lc-check" aria-hidden="true">&#10003;</div>' +
+		'<h4>Reunión agendada</h4>' +
+		'<p class="lc-done-when"></p>' +
+		'<p class="lc-done-msg"></p>' +
+		'<a class="lc-done-meet" hidden target="_blank" rel="noopener">Abrir enlace de Google Meet</a>' +
+		'</div>' +
+		'</div>' +
+		'</div>';
+
+	function init(root) {
+		if (root.dataset.lcReady) return;
+		root.dataset.lcReady = '1';
+		root.innerHTML = TEMPLATE;
+
+		var $ = function (s) { return root.querySelector(s); };
+		var title = root.dataset.title || '';
+
+		$('.lc-title').textContent = title;
+		$('.lc-desc').textContent = root.dataset.description || '';
+		$('.lc-f-dur').textContent = C.duration + ' minutos';
+		$('.lc-f-meet').hidden = !C.meet;
+		$('.lc-f-tz').textContent = 'Horarios en tu zona: ' + TZ.replace(/_/g, ' ');
+		if (C.phoneRequired) {
+			$('.lc-l-phone input').required = true;
+			$('.lc-l-phone .lc-opt').remove();
+		}
+
+		// Cabecera de días (semana empieza en lunes).
+		var week = $('.lc-week');
+		for (var i = 0; i < 7; i++) {
+			var w = document.createElement('span');
+			w.textContent = cap(fWeek.format(new Date(2024, 0, 1 + i)).replace('.', ''));
+			week.appendChild(w);
+		}
+
+		var now = new Date();
+		var minMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+		var lastDay = new Date(now.getTime() + C.maxDays * DAY);
+		var maxMonth = new Date(lastDay.getFullYear(), lastDay.getMonth(), 1);
+
+		var state = { month: minMonth, byDay: {}, cache: {}, day: null, slot: null, busy: false };
+		var base = { lc_meeting: title };
+
+		function show(step) {
+			$('.lc-pick').hidden = step !== 'pick';
+			$('.lc-form').hidden = step !== 'form';
+			$('.lc-done').hidden = step !== 'done';
+		}
+
+		function status(msg) { $('.lc-status').textContent = msg || ''; }
+
+		function load(force) {
+			var m = state.month;
+			var key = ymd(m);
+			var from = m;
+			var to = new Date(m.getFullYear(), m.getMonth() + 1, 0);
+
+			$('.lc-month').textContent = cap(fMonth.format(m));
+			$('.lc-prev').disabled = m <= minMonth;
+			$('.lc-next').disabled = m >= maxMonth;
+
+			if (!force && state.cache[key]) { return render(state.cache[key]); }
+
+			root.classList.add('lc-loading');
+			status('Cargando horarios…');
+			fetch(url('availability?from=' + ymd(from) + '&to=' + ymd(to)), { credentials: 'same-origin' })
+				.then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); })
+				.then(function (j) {
+					var by = {};
+					(j.slots || []).forEach(function (iso) {
+						var k = ymd(new Date(iso));
+						(by[k] = by[k] || []).push(iso);
+					});
+					state.cache[key] = by;
+					if (ymd(state.month) === key) render(by);
+				})
+				.catch(function (e) {
+					status((e && e.message) || 'No pudimos cargar la agenda. Intenta de nuevo en un momento.');
+					track('lucuma_calendar_error', Object.assign({ lc_error: 'availability' }, base));
+				})
+				.then(function () { root.classList.remove('lc-loading'); });
+		}
+
+		function render(by) {
+			state.byDay = by;
+			var m = state.month;
+			var grid = $('.lc-grid');
+			grid.innerHTML = '';
+			var lead = (m.getDay() + 6) % 7;
+			for (var i = 0; i < lead; i++) grid.appendChild(document.createElement('span'));
+
+			var days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+			var first = null;
+			for (var d = 1; d <= days; d++) {
+				var date = new Date(m.getFullYear(), m.getMonth(), d);
+				var k = ymd(date);
+				var b = document.createElement('button');
+				b.type = 'button';
+				b.className = 'lc-day';
+				b.textContent = d;
+				b.dataset.day = k;
+				if (k === ymd(now)) b.classList.add('lc-today');
+				if (by[k]) {
+					b.classList.add('lc-has');
+					b.setAttribute('aria-label', cap(fDay.format(date)) + ', ' + by[k].length + ' horarios');
+					if (!first) first = k;
+				} else {
+					b.disabled = true;
+				}
+				grid.appendChild(b);
+			}
+
+			if (first) {
+				status('');
+				selectDay(by[state.day] ? state.day : first, false);
+			} else {
+				status(m >= maxMonth ? 'No quedan horarios disponibles.' : 'No hay horarios este mes. Prueba el siguiente.');
+				$('.lc-day-label').textContent = '';
+				$('.lc-slot-list').innerHTML = '';
+				state.day = null;
+			}
+		}
+
+		function selectDay(k, byUser) {
+			state.day = k;
+			root.querySelectorAll('.lc-day').forEach(function (b) {
+				var on = b.dataset.day === k;
+				b.classList.toggle('lc-selected', on);
+				b.setAttribute('aria-pressed', on ? 'true' : 'false');
+			});
+			var parts = k.split('-');
+			$('.lc-day-label').textContent = cap(fDay.format(new Date(+parts[0], parts[1] - 1, +parts[2])));
+			var list = $('.lc-slot-list');
+			list.innerHTML = '';
+			(state.byDay[k] || []).forEach(function (iso) {
+				var s = document.createElement('button');
+				s.type = 'button';
+				s.className = 'lc-slot';
+				s.dataset.start = iso;
+				s.textContent = fTime.format(new Date(iso));
+				list.appendChild(s);
+			});
+			if (byUser) track('lucuma_calendar_date_select', Object.assign({ lc_date: k }, base));
+		}
+
+		function selectSlot(iso) {
+			state.slot = iso;
+			var st = new Date(iso);
+			var en = new Date(st.getTime() + C.duration * 60000);
+			$('.lc-chosen').textContent = cap(fDay.format(st)) + ' · ' + fTime.format(st) + ' – ' + fTime.format(en);
+			$('.lc-error').textContent = '';
+			show('form');
+			track('lucuma_calendar_slot_select', Object.assign({ lc_date: state.day, lc_slot: iso }, base));
+			var first = $('.lc-form input[name="name"]');
+			if (first) first.focus({ preventScroll: true });
+		}
+
+		function submit(ev) {
+			ev.preventDefault();
+			if (state.busy) return;
+			var f = $('.lc-form');
+			var err = $('.lc-error');
+			var F = function (n) { return f.querySelector('[name="' + n + '"]'); };
+			var data = {
+				start: state.slot,
+				name: F('name').value.trim(),
+				email: F('email').value.trim(),
+				phone: F('phone').value.trim(),
+				notes: F('notes').value.trim(),
+				website: F('website').value,
+				tz: TZ,
+				source: location.href.split('#')[0]
+			};
+			if (!data.name) { err.textContent = 'Escribe tu nombre.'; F('name').focus(); return; }
+			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) { err.textContent = 'Escribe un correo válido.'; F('email').focus(); return; }
+			if (C.phoneRequired && !data.phone) { err.textContent = 'Escribe tu teléfono.'; F('phone').focus(); return; }
+
+			err.textContent = '';
+			state.busy = true;
+			var btn = $('.lc-submit');
+			btn.disabled = true;
+			btn.textContent = 'Agendando…';
+			track('lucuma_calendar_submit', Object.assign({ lc_slot: data.start }, base));
+
+			fetch(url('book'), {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(data)
+			})
+				.then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
+				.then(function (res) {
+					if (!res.ok || !res.j.ok) {
+						var e = new Error((res.j && res.j.message) || 'No se pudo agendar. Intenta de nuevo.');
+						e.status = res.status; e.code = res.j && res.j.code;
+						throw e;
+					}
+					done(res.j, data);
+				})
+				.catch(function (e) {
+					err.textContent = e.message || 'No se pudo agendar. Intenta de nuevo.';
+					track('lucuma_calendar_error', Object.assign({ lc_error: e.code || 'book' }, base));
+					if (e.status === 409) {
+						state.cache = {};
+						load(true);
+						setTimeout(function () { show('pick'); status(e.message); }, 1800);
+					}
+				})
+				.then(function () {
+					state.busy = false;
+					btn.disabled = false;
+					btn.textContent = 'Confirmar reunión';
+				});
+		}
+
+		function done(j, data) {
+			var st = new Date(j.start);
+			$('.lc-done-when').textContent = cap(fDay.format(st)) + ' · ' + fTime.format(st);
+			$('.lc-done-msg').textContent = C.successMsg || '';
+			if (j.meet_link) { var a = $('.lc-done-meet'); a.href = j.meet_link; a.hidden = false; }
+			show('done');
+
+			var ev = Object.assign({
+				lc_booking_id: j.booking_id,
+				lc_date: ymd(st),
+				lc_slot: j.start
+			}, base);
+			if (C.gtmUserData) ev.user_data = { email: data.email, phone_number: data.phone || undefined };
+
+			if (C.redirect) {
+				var gone = false;
+				var go = function () { if (!gone) { gone = true; location.href = C.redirect; } };
+				ev.eventCallback = go;
+				ev.eventTimeout = 2000;
+				setTimeout(go, 2500);
+			}
+			track('lucuma_calendar_booked', ev);
+		}
+
+		// Eventos de UI.
+		$('.lc-prev').addEventListener('click', function () {
+			state.month = new Date(state.month.getFullYear(), state.month.getMonth() - 1, 1);
+			load();
+		});
+		$('.lc-next').addEventListener('click', function () {
+			state.month = new Date(state.month.getFullYear(), state.month.getMonth() + 1, 1);
+			load();
+		});
+		$('.lc-grid').addEventListener('click', function (e) {
+			var b = e.target.closest('.lc-day');
+			if (b && !b.disabled) selectDay(b.dataset.day, true);
+		});
+		$('.lc-slot-list').addEventListener('click', function (e) {
+			var b = e.target.closest('.lc-slot');
+			if (b) selectSlot(b.dataset.start);
+		});
+		$('.lc-back').addEventListener('click', function () { show('pick'); });
+		$('.lc-form').addEventListener('submit', submit);
+
+		// Vista (una vez, cuando el bloque entra en pantalla).
+		var viewed = false;
+		var fireView = function () { if (!viewed) { viewed = true; track('lucuma_calendar_view', base); } };
+		if ('IntersectionObserver' in window) {
+			var io = new IntersectionObserver(function (en) {
+				if (en.some(function (x) { return x.isIntersecting; })) { fireView(); io.disconnect(); }
+			}, { threshold: 0.3 });
+			io.observe(root);
+		} else {
+			fireView();
+		}
+
+		show('pick');
+		load();
+	}
+
+	function boot() { document.querySelectorAll('.lucuma-cal').forEach(init); }
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
