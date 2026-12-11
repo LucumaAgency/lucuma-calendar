@@ -12,6 +12,21 @@ class Google {
 
 	const OPTION = 'lucuma_calendar_google';
 	const API    = 'https://www.googleapis.com/calendar/v3';
+	const SCOPES = array(
+		'openid',
+		'email',
+		'https://www.googleapis.com/auth/calendar.events',
+		'https://www.googleapis.com/auth/calendar.freebusy',
+	);
+
+	/** 'lucuma' = conexión de un clic vía el broker de Lucuma; 'own' = credenciales propias del sitio. */
+	public static function mode() {
+		return 'own' === Settings::get()['auth_mode'] ? 'own' : 'lucuma';
+	}
+
+	public static function broker_url( $path ) {
+		return trailingslashit( Settings::get()['broker_url'] ) . 'wp-json/' . Broker::NS . '/' . $path;
+	}
 
 	public static function redirect_uri() {
 		return rest_url( 'lucuma-calendar/v1/oauth' );
@@ -32,6 +47,7 @@ class Google {
 		return array(
 			'connected' => ! empty( $t['refresh_token'] ),
 			'email'     => $t['email'] ?? '',
+			'mode'      => $t['mode'] ?? '',
 			'error'     => $t['error'] ?? '',
 		);
 	}
@@ -41,20 +57,22 @@ class Google {
 		$state = wp_generate_password( 32, false );
 		set_transient( 'lucuma_cal_state_' . $state, get_current_user_id(), 15 * MINUTE_IN_SECONDS );
 
+		if ( 'lucuma' === self::mode() ) {
+			return add_query_arg(
+				array(
+					'return' => rawurlencode( self::redirect_uri() ),
+					'state'  => $state,
+				),
+				self::broker_url( 'connect' )
+			);
+		}
+
 		return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query(
 			array(
 				'client_id'              => $s['client_id'],
 				'redirect_uri'           => self::redirect_uri(),
 				'response_type'          => 'code',
-				'scope'                  => implode(
-					' ',
-					array(
-						'openid',
-						'email',
-						'https://www.googleapis.com/auth/calendar.events',
-						'https://www.googleapis.com/auth/calendar.freebusy',
-					)
-				),
+				'scope'                  => implode( ' ', self::SCOPES ),
 				'access_type'            => 'offline',
 				'prompt'                 => 'consent',
 				'include_granted_scopes' => 'true',
@@ -83,7 +101,34 @@ class Google {
 		}
 		delete_transient( 'lucuma_cal_state_' . $state );
 
-		if ( $r->get_param( 'error' ) || ! $r->get_param( 'code' ) ) {
+		if ( $r->get_param( 'error' ) ) {
+			return $go( 'access_denied' === $r->get_param( 'error' ) ? 'oauth_denied' : 'oauth_token' );
+		}
+
+		// Conexión vía broker de Lucuma: canjear el código de un solo uso por los tokens.
+		if ( $r->get_param( 'handoff' ) ) {
+			$res = wp_remote_post(
+				self::broker_url( 'handoff' ),
+				array(
+					'timeout' => 15,
+					'body'    => array(
+						'handoff' => (string) $r->get_param( 'handoff' ),
+						'state'   => $state,
+					),
+				)
+			);
+			$d = is_wp_error( $res ) ? array() : json_decode( wp_remote_retrieve_body( $res ), true );
+			if ( empty( $d['access_token'] ) ) {
+				return $go( 'oauth_token' );
+			}
+			if ( empty( $d['refresh_token'] ) ) {
+				return $go( 'oauth_no_refresh' );
+			}
+			self::save_tokens( $d['refresh_token'], $d['access_token'], $d['expires_in'] ?? 3600, $d['email'] ?? '', 'lucuma' );
+			return $go( 'connected' );
+		}
+
+		if ( ! $r->get_param( 'code' ) ) {
 			return $go( 'oauth_denied' );
 		}
 
@@ -123,19 +168,23 @@ class Google {
 			$email = sanitize_email( $u['email'] ?? '' );
 		}
 
+		self::save_tokens( $d['refresh_token'], $d['access_token'], $d['expires_in'] ?? 3600, $email, 'own' );
+		return $go( 'connected' );
+	}
+
+	private static function save_tokens( $refresh, $access, $expires_in, $email, $mode ) {
 		update_option(
 			self::OPTION,
 			array(
-				'refresh_token' => $d['refresh_token'],
-				'access_token'  => $d['access_token'],
-				'expires'       => time() + (int) ( $d['expires_in'] ?? 3600 ) - 60,
-				'email'         => $email,
+				'refresh_token' => $refresh,
+				'access_token'  => $access,
+				'expires'       => time() + (int) $expires_in - 60,
+				'email'         => sanitize_email( $email ),
+				'mode'          => $mode,
 				'error'         => '',
 			),
 			false
 		);
-
-		return $go( 'connected' );
 	}
 
 	public static function disconnect() {
@@ -161,19 +210,29 @@ class Google {
 			return $t['access_token'];
 		}
 
-		$s   = Settings::get();
-		$res = wp_remote_post(
-			'https://oauth2.googleapis.com/token',
-			array(
-				'timeout' => 15,
-				'body'    => array(
-					'client_id'     => $s['client_id'],
-					'client_secret' => $s['client_secret'],
-					'refresh_token' => $t['refresh_token'],
-					'grant_type'    => 'refresh_token',
-				),
-			)
-		);
+		$s = Settings::get();
+		if ( 'lucuma' === ( $t['mode'] ?? 'own' ) ) {
+			$res = wp_remote_post(
+				self::broker_url( 'refresh' ),
+				array(
+					'timeout' => 15,
+					'body'    => array( 'refresh_token' => $t['refresh_token'] ),
+				)
+			);
+		} else {
+			$res = wp_remote_post(
+				'https://oauth2.googleapis.com/token',
+				array(
+					'timeout' => 15,
+					'body'    => array(
+						'client_id'     => $s['client_id'],
+						'client_secret' => $s['client_secret'],
+						'refresh_token' => $t['refresh_token'],
+						'grant_type'    => 'refresh_token',
+					),
+				)
+			);
+		}
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}

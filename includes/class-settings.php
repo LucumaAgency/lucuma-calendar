@@ -22,6 +22,8 @@ class Settings {
 
 	public static function defaults() {
 		return array(
+			'auth_mode'      => 'lucuma',
+			'broker_url'     => 'https://lucumaagency.com',
 			'client_id'      => '',
 			'client_secret'  => '',
 			'calendar_id'    => 'primary',
@@ -86,6 +88,8 @@ class Settings {
 		$in  = is_array( $in ) ? $in : array();
 		$out = array();
 
+		$out['auth_mode']     = ( $in['auth_mode'] ?? '' ) === 'own' ? 'own' : 'lucuma';
+		$out['broker_url']    = untrailingslashit( esc_url_raw( $in['broker_url'] ?? '' ) ) ?: $d['broker_url'];
 		$out['client_id']     = sanitize_text_field( $in['client_id'] ?? '' );
 		$secret               = trim( (string) ( $in['client_secret'] ?? '' ) );
 		$out['client_secret'] = '' === $secret ? $old['client_secret'] : sanitize_text_field( $secret );
@@ -136,11 +140,11 @@ class Settings {
 			wp_die( 'No autorizado' );
 		}
 		$s = self::get();
-		if ( ! $s['client_id'] || ! $s['client_secret'] ) {
+		if ( 'own' === $s['auth_mode'] && ( ! $s['client_id'] || ! $s['client_secret'] ) ) {
 			wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG . '&lc_msg=missing_credentials' ) );
 			exit;
 		}
-		wp_redirect( Google::auth_url() ); // Dominio externo (accounts.google.com).
+		wp_redirect( Google::auth_url() ); // Dominio externo (broker de Lucuma o accounts.google.com).
 		exit;
 	}
 
@@ -193,7 +197,7 @@ class Settings {
 			<?php self::notice(); settings_errors( self::OPTION ); ?>
 
 			<div style="background:#fff;border:1px solid #dcdcde;padding:16px 20px;margin:16px 0;max-width:900px">
-				<h2 style="margin-top:0">1. Google Calendar</h2>
+				<h2 style="margin-top:0">1. Conecta tu Google Calendar</h2>
 				<?php if ( $g['connected'] ) : ?>
 					<p>✅ Conectado como <strong><?php echo esc_html( $g['email'] ?: '(cuenta de Google)' ); ?></strong>.</p>
 					<?php if ( $g['error'] ) : ?>
@@ -205,24 +209,29 @@ class Settings {
 						<button class="button">Desconectar</button>
 					</form>
 				<?php else : ?>
-					<p>Sin conectar: el calendario funciona igual, pero solo bloquea horarios con las reservas hechas aquí y no crea eventos ni enlaces de Meet.</p>
+					<p>Pulsa el botón, inicia sesión con la cuenta de Google cuyo calendario quieres usar y acepta los permisos. Eso es todo.</p>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 						<input type="hidden" name="action" value="lucuma_calendar_connect">
 						<?php wp_nonce_field( 'lucuma_calendar_connect' ); ?>
-						<button class="button button-primary" <?php disabled( ! $s['client_id'] || ! $s['client_secret'] ); ?>>Conectar con Google</button>
+						<button class="button button-primary button-hero" <?php disabled( 'own' === $s['auth_mode'] && ( ! $s['client_id'] || ! $s['client_secret'] ) ); ?>>Conectar con Google</button>
 					</form>
+					<p class="description">Mientras no lo conectes, la agenda igual funciona, pero solo bloquea con las reservas hechas aquí y no crea eventos ni enlaces de Meet.</p>
 				<?php endif; ?>
-				<p><strong>URI de redirección autorizada</strong> (pégala en Google Cloud › Credenciales › tu cliente OAuth):<br>
-					<code style="user-select:all"><?php echo esc_html( Google::redirect_uri() ); ?></code></p>
 			</div>
+
+			<?php if ( Broker::enabled() ) : ?>
+				<div style="background:#f0f6fc;border:1px solid #72aee6;padding:12px 20px;margin:16px 0;max-width:900px">
+					<p><strong>Este sitio es el broker de Lucuma Calendar.</strong> Los sitios de clientes se conectan a Google a través de él.</p>
+					<p>URI de redirección que debe estar registrada en la app OAuth de Lucuma (Google Cloud):<br><code style="user-select:all"><?php echo esc_html( Broker::callback_uri() ); ?></code></p>
+					<p>Hosts permitidos: <code><?php echo esc_html( defined( 'LUCUMA_CAL_BROKER_ALLOWED_HOSTS' ) && LUCUMA_CAL_BROKER_ALLOWED_HOSTS ? LUCUMA_CAL_BROKER_ALLOWED_HOSTS : 'todos (https)' ); ?></code></p>
+				</div>
+			<?php endif; ?>
 
 			<form method="post" action="options.php" style="max-width:900px">
 				<?php settings_fields( 'lucuma_calendar' ); ?>
 
-				<h2>Credenciales OAuth de Google</h2>
+				<h2>Calendarios</h2>
 				<table class="form-table" role="presentation">
-					<tr><th>Client ID</th><td><input class="large-text" name="<?php echo esc_attr( $n ); ?>[client_id]" value="<?php echo esc_attr( $s['client_id'] ); ?>"></td></tr>
-					<tr><th>Client Secret</th><td><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo esc_attr( $n ); ?>[client_secret]" placeholder="<?php echo $s['client_secret'] ? '•••••••• guardado (déjalo vacío para mantenerlo)' : ''; ?>"></td></tr>
 					<tr><th>Calendario donde se crean los eventos</th><td><input class="regular-text" name="<?php echo esc_attr( $n ); ?>[calendar_id]" value="<?php echo esc_attr( $s['calendar_id'] ); ?>"><p class="description"><code>primary</code> = calendario principal de la cuenta conectada.</p></td></tr>
 					<tr><th>Calendarios que bloquean horarios</th><td><input class="large-text" name="<?php echo esc_attr( $n ); ?>[busy_calendars]" value="<?php echo esc_attr( $s['busy_calendars'] ); ?>"><p class="description">IDs separados por coma. Cualquier evento “ocupado” en estos calendarios quita el horario.</p></td></tr>
 				</table>
@@ -264,6 +273,21 @@ class Settings {
 					<tr><th>Redirigir a (opcional)</th><td><input class="large-text" name="<?php echo esc_attr( $n ); ?>[redirect_url]" value="<?php echo esc_attr( $s['redirect_url'] ); ?>" placeholder="https://…/gracias/"><p class="description">Página de gracias tras agendar. Vacío = se muestra el mensaje en el mismo bloque.</p></td></tr>
 					<tr><th>GTM: datos del usuario</th><td><label><input type="checkbox" name="<?php echo esc_attr( $n ); ?>[gtm_user_data]" value="1" <?php checked( $s['gtm_user_data'] ); ?>> Incluir <code>user_data</code> (correo y teléfono) en el evento de reserva, para conversiones mejoradas de Google Ads</label><p class="description">No mandes esa variable a GA4: está pensada solo para la etiqueta de Google Ads.</p></td></tr>
 				</table>
+
+				<details style="margin:24px 0" <?php echo 'own' === $s['auth_mode'] ? 'open' : ''; ?>>
+					<summary style="cursor:pointer;font-weight:600">Avanzado: modo de conexión con Google</summary>
+					<table class="form-table" role="presentation">
+						<tr><th>Modo</th><td>
+							<label><input type="radio" name="<?php echo esc_attr( $n ); ?>[auth_mode]" value="lucuma" <?php checked( $s['auth_mode'], 'lucuma' ); ?>> Conexión Lucuma (un clic, recomendado)</label><br>
+							<label><input type="radio" name="<?php echo esc_attr( $n ); ?>[auth_mode]" value="own" <?php checked( $s['auth_mode'], 'own' ); ?>> Credenciales propias de Google Cloud (el sitio no depende de Lucuma)</label>
+							<p class="description">Si cambias de modo, desconecta y vuelve a conectar.</p>
+						</td></tr>
+						<tr><th>Servidor de conexión Lucuma</th><td><input class="regular-text" name="<?php echo esc_attr( $n ); ?>[broker_url]" value="<?php echo esc_attr( $s['broker_url'] ); ?>"></td></tr>
+						<tr><th>Client ID (propio)</th><td><input class="large-text" name="<?php echo esc_attr( $n ); ?>[client_id]" value="<?php echo esc_attr( $s['client_id'] ); ?>"></td></tr>
+						<tr><th>Client Secret (propio)</th><td><input class="regular-text" type="password" autocomplete="new-password" name="<?php echo esc_attr( $n ); ?>[client_secret]" placeholder="<?php echo $s['client_secret'] ? '•••••••• guardado (déjalo vacío para mantenerlo)' : ''; ?>"></td></tr>
+						<tr><th>URI de redirección (propio)</th><td><code style="user-select:all"><?php echo esc_html( Google::redirect_uri() ); ?></code><p class="description">Solo en modo credenciales propias: regístrala en tu cliente OAuth.</p></td></tr>
+					</table>
+				</details>
 
 				<?php submit_button(); ?>
 			</form>

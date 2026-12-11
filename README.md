@@ -15,23 +15,50 @@ Plugin de WordPress para agendar reuniones, estilo Calendly/TidyCal, conectado a
 ## Instalación
 
 1. Descarga el ZIP del repo y súbelo en Plugins › Añadir nuevo › Subir plugin (o haz `git clone` en `wp-content/plugins/lucuma-calendar`).
-2. Actívalo. Los enlaces permanentes deben estar en "Nombre de la entrada" (la URI de redirección usa la REST API).
+2. Actívalo. Los enlaces permanentes deben estar en "Nombre de la entrada" y el sitio debe tener https (la conexión usa la REST API).
 3. Ve a **Lucuma Calendar › Ajustes**, configura horarios y pega `[lucuma_calendar]` en la página de agenda.
 
 Atributos opcionales del shortcode: `title`, `description`, `accent` (ej. `[lucuma_calendar accent="#1C8E80"]`).
 
 ## Conectar Google Calendar
 
-Una sola vez por sitio, con la cuenta de Google cuyo calendario se va a usar:
+### Para el cliente (un clic)
 
-1. En https://console.cloud.google.com crea un proyecto (o usa uno existente).
-2. **APIs y servicios › Biblioteca** → habilita **Google Calendar API**.
-3. **Pantalla de consentimiento de OAuth** → tipo *Externo*, nombre de la app, correo de soporte. En permisos agrega `calendar.events` y `calendar.freebusy`.
-4. **Publica la app** (estado *En producción*). Si queda en *Prueba*, Google vence el acceso a los 7 días y el calendario deja de funcionar. Al conectar aparecerá un aviso de "app no verificada": entra a *Configuración avanzada › Ir a …*; es normal para uso propio.
-5. **Credenciales › Crear credenciales › ID de cliente de OAuth** → *Aplicación web*. En *URIs de redirección autorizados* pega la URI que muestra la página de Ajustes del plugin (`https://TU-SITIO/wp-json/lucuma-calendar/v1/oauth`).
-6. Copia el Client ID y el Client Secret en Ajustes, guarda y pulsa **Conectar con Google**.
+En **Lucuma Calendar › Ajustes** pulsa **Conectar con Google**, inicia sesión con la cuenta cuyo calendario se va a usar y acepta los permisos. Listo: no hay que crear nada en Google Cloud.
 
-Sin conectar, el calendario igual funciona: bloquea solo con las reservas del propio sitio y no crea Meet.
+Por detrás, la conexión pasa por el *broker* de Lucuma (lucumaagency.com), que tiene la única app OAuth registrada en Google:
+
+```
+Sitio del cliente ──► lucumaagency.com/…/broker/connect ──► Google (login + permisos)
+                                                               │
+Sitio del cliente ◄── código de un solo uso (2 min) ◄── lucumaagency.com/…/broker/callback
+        │
+        └─► POST /broker/handoff (servidor a servidor) ─► recibe el refresh token y lo guarda en SU WordPress
+```
+
+- El broker **no guarda tokens**: entrega el refresh token una sola vez al sitio del cliente. Después solo lo canjea por access tokens (`/broker/refresh`), porque eso necesita el client secret.
+- El broker solo devuelve a URLs `https://…/wp-json/lucuma-calendar/v1/oauth` y, si se define, solo a los dominios permitidos.
+- Sin cadenas: en *Avanzado* el cliente puede pasar a **credenciales propias** de Google Cloud y dejar de depender de Lucuma.
+
+### Una sola vez: preparar el broker (Lucuma)
+
+1. En https://console.cloud.google.com crea el proyecto "Lucuma Calendar" y habilita **Google Calendar API**.
+2. **Pantalla de consentimiento de OAuth**: tipo *Externo*, nombre "Lucuma Calendar", logo, dominio `lucumaagency.com`, enlace a la política de privacidad. Permisos: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
+3. **Publicar la app** (*En producción*). En *Prueba* los accesos vencen a los 7 días.
+4. **Verificación de Google**: `calendar.events` y `calendar.freebusy` son permisos *sensibles*. Hasta que Google verifique la app, los clientes ven el aviso "Google no verificó esta app" (se pasa con *Configuración avanzada › Ir a Lucuma Calendar*) y hay un tope de 100 cuentas. Para quitar el aviso hay que pedir la verificación: dominio verificado en Search Console, política de privacidad que explique el uso del calendario y un video corto mostrando el flujo. No requiere auditoría de seguridad (eso es solo para permisos *restringidos*).
+5. **Credenciales › ID de cliente de OAuth › Aplicación web**, con esta URI de redirección autorizada:
+   `https://lucumaagency.com/wp-json/lucuma-calendar/v1/broker/callback`
+6. Instala el plugin en lucumaagency.com y agrega al `wp-config.php`:
+   ```php
+   define( 'LUCUMA_CAL_BROKER_CLIENT_ID', '…apps.googleusercontent.com' );
+   define( 'LUCUMA_CAL_BROKER_CLIENT_SECRET', '…' );
+   define( 'LUCUMA_CAL_BROKER_ALLOWED_HOSTS', 'cliente1.com,cliente2.pe' ); // opcional, recomendado
+   ```
+   La página de Ajustes de ese sitio mostrará "Este sitio es el broker".
+
+### Modo credenciales propias (avanzado)
+
+Igual que los pasos 1 a 5, pero en el Google Cloud del cliente y con la URI que muestra *Avanzado › URI de redirección (propio)*. Pega Client ID y Secret ahí y conecta.
 
 ## Eventos para Google Tag Manager
 
@@ -64,6 +91,7 @@ Si se configura "Redirigir a", la redirección espera a que GTM dispare (`eventC
 lucuma-calendar.php            arranque
 includes/class-settings.php    ajustes + página de admin + conectar/desconectar
 includes/class-google.php      OAuth 2.0 y API de Google Calendar (sin librerías)
+includes/class-broker.php      modo broker: conexión de un clic para clientes
 includes/class-availability.php cálculo de horarios libres
 includes/class-bookings.php    CPT lc_booking, listado, cancelación
 includes/class-rest.php        /availability, /book, /oauth
@@ -85,4 +113,5 @@ Endpoints: `GET /wp-json/lucuma-calendar/v1/availability?from=AAAA-MM-DD&to=AAAA
 
 ## Bitácora
 
+- **2026-12-10** · v0.2.0: conexión de un clic con Google vía broker de Lucuma (lucumaagency.com); credenciales propias pasan a modo avanzado.
 - **2026-12-10** · v0.1.0: primera versión (calendario, Google Calendar + Meet, reservas, GTM).
