@@ -43,7 +43,7 @@ Sitio del cliente ◄── código de un solo uso (2 min) ◄── lucumaagenc
 ### Una sola vez: preparar el broker (Lucuma)
 
 1. En https://console.cloud.google.com crea el proyecto "Lucuma Calendar" y habilita **Google Calendar API**.
-2. **Pantalla de consentimiento de OAuth**: tipo *Externo*, nombre "Lucuma Calendar", logo, dominio `lucumaagency.com`, enlace a la política de privacidad. Permisos: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
+2. **Pantalla de consentimiento de OAuth**: tipo *Externo*, nombre "Lucuma Calendar", logo, dominio `lucumaagency.com`, enlace a la política de privacidad (https://lucumaagency.com/politica-de-privacidad/, sección 6 = Lucuma Calendar, publicada 2026-12-10). Logo: https://lucumaagency.com/wp-content/uploads/2026/07/cropped-icono-la.png. Permisos: `openid`, `email`, `calendar.events`, `calendar.freebusy`.
 3. **Publicar la app** (*En producción*). En *Prueba* los accesos vencen a los 7 días.
 4. **Verificación de Google**: `calendar.events` y `calendar.freebusy` son permisos *sensibles*. Hasta que Google verifique la app, los clientes ven el aviso "Google no verificó esta app" (se pasa con *Configuración avanzada › Ir a Lucuma Calendar*) y hay un tope de 100 cuentas. Para quitar el aviso hay que pedir la verificación: dominio verificado en Search Console, política de privacidad que explique el uso del calendario y un video corto mostrando el flujo. No requiere auditoría de seguridad (eso es solo para permisos *restringidos*).
 5. **Credenciales › ID de cliente de OAuth › Aplicación web**, con esta URI de redirección autorizada:
